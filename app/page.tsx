@@ -1,65 +1,191 @@
-import Image from "next/image";
+"use client";
 
-export default function Home() {
+import { useState, useEffect } from "react";
+import { useRouter } from "next/navigation";
+import { useSocket } from "./contexts/SocketContext";
+import { Button } from "./components/Button";
+
+function LandingContent() {
+  const router = useRouter();
+  const { socket, isConnected, createRoom, joinRoom } = useSocket();
+  const [mode, setMode] = useState<"menu" | "create" | "join">("menu");
+  const [roomCode, setRoomCode] = useState("");
+  const [generatedCode, setGeneratedCode] = useState("");
+  const [error, setError] = useState("");
+  const [isLoading, setIsLoading] = useState(false);
+
+  // When opponent joins while creator is on create screen, auto-redirect to game
+  useEffect(() => {
+    if (!socket || mode !== "create" || !generatedCode) return;
+
+    const handlePlayerJoined = () => {
+      router.push(`/game/${generatedCode}`);
+    };
+
+    socket.on("player-joined", handlePlayerJoined);
+    return () => {
+      socket.off("player-joined", handlePlayerJoined);
+    };
+  }, [socket, mode, generatedCode, router]);
+
+  const handleCreateGame = async () => {
+    setIsLoading(true);
+    setError("");
+    try {
+      const code = await createRoom();
+      setGeneratedCode(code);
+      setMode("create");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to create game");
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleJoinGame = async () => {
+    if (!roomCode.trim()) {
+      setError("Please enter a room code");
+      return;
+    }
+
+    setIsLoading(true);
+    setError("");
+    try {
+      await joinRoom(roomCode.trim().toUpperCase());
+      router.push(`/game/${roomCode.trim().toUpperCase()}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to join game");
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleEnterGame = () => {
+    router.push(`/game/${generatedCode}`);
+  };
+
+  const handleBack = () => {
+    setMode("menu");
+    setError("");
+    setRoomCode("");
+    setGeneratedCode("");
+  };
+
+  if (!isConnected) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center p-6">
+        <div className="animate-pulse text-foreground-muted">Connecting...</div>
+      </div>
+    );
+  }
+
   return (
-    <div className="flex min-h-screen items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex min-h-screen w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the page.tsx file.
+    <div className="min-h-screen min-h-[100dvh] flex flex-col items-center justify-center p-6">
+      <div className="w-full max-w-sm flex flex-col items-center gap-8">
+        {/* Logo / Title */}
+        <div className="text-center">
+          <h1 className="text-4xl sm:text-5xl font-bold text-accent mb-2">
+            Knots & Crosses
           </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
+          <p className="text-foreground-muted text-sm sm:text-base">
+            Two-player tic-tac-toe
           </p>
         </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={16}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
-      </main>
+
+        {mode === "menu" && (
+          <div className="w-full flex flex-col gap-4">
+            <Button
+              onClick={handleCreateGame}
+              disabled={isLoading}
+              fullWidth
+              size="lg"
+            >
+              {isLoading ? "Creating..." : "Create Game"}
+            </Button>
+            <Button
+              onClick={() => setMode("join")}
+              variant="secondary"
+              fullWidth
+              size="lg"
+            >
+              Join Game
+            </Button>
+          </div>
+        )}
+
+        {mode === "create" && (
+          <div className="w-full flex flex-col items-center gap-6">
+            <div className="text-center">
+              <p className="text-foreground-muted mb-3 text-sm">
+                Share this code with your opponent:
+              </p>
+              <div className="bg-background-lighter rounded-2xl px-6 py-4 mb-2">
+                <span className="text-4xl sm:text-5xl font-bold tracking-widest text-accent">
+                  {generatedCode}
+                </span>
+              </div>
+              <p className="text-foreground-muted text-xs">
+                Waiting for player 2...
+              </p>
+            </div>
+
+            <div className="w-full flex flex-col gap-3">
+              <Button onClick={handleEnterGame} fullWidth size="lg">
+                Enter Game
+              </Button>
+              <Button onClick={handleBack} variant="ghost" fullWidth>
+                Back
+              </Button>
+            </div>
+          </div>
+        )}
+
+        {mode === "join" && (
+          <div className="w-full flex flex-col gap-6">
+            <div className="flex flex-col gap-3">
+              <label htmlFor="roomCode" className="text-sm text-foreground-muted">
+                Enter room code:
+              </label>
+              <input
+                id="roomCode"
+                type="text"
+                value={roomCode}
+                onChange={(e) => {
+                  setRoomCode(e.target.value.toUpperCase());
+                  setError("");
+                }}
+                placeholder="XXXXXX"
+                maxLength={6}
+                className="w-full bg-background-lighter border-2 border-transparent focus:border-accent rounded-xl px-4 py-3 text-2xl text-center tracking-widest font-semibold outline-none transition-colors placeholder:text-foreground-muted/50"
+                autoComplete="off"
+                autoCapitalize="characters"
+              />
+            </div>
+
+            {error && (
+              <p className="text-red-400 text-sm text-center">{error}</p>
+            )}
+
+            <div className="flex flex-col gap-3">
+              <Button
+                onClick={handleJoinGame}
+                disabled={isLoading || roomCode.length < 6}
+                fullWidth
+                size="lg"
+              >
+                {isLoading ? "Joining..." : "Join"}
+              </Button>
+              <Button onClick={handleBack} variant="ghost" fullWidth>
+                Back
+              </Button>
+            </div>
+          </div>
+        )}
+      </div>
     </div>
   );
+}
+
+export default function Home() {
+  return <LandingContent />;
 }
